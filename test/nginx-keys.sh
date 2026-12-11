@@ -9,5 +9,6 @@ export OVERPASS_MAX_TIMEOUT=${OVERPASS_MAX_TIMEOUT:-1000s} OVERPASS_MAX_SIZE=${O
 log() { echo "$*"; }
 # shellcheck source=/dev/null
 source <(sed -n '/^# 1. the keys/,/^echo "limit_req_zone/p' /geofed/start.sh)
+# shellcheck disable=SC2016  # envsubst gets the names, not their values
 envsubst '${OVERPASS_MAX_TIMEOUT} ${OVERPASS_MAX_SIZE}' </etc/nginx/nginx.conf.template >/etc/nginx/nginx.conf
 nginx -t
