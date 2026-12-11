@@ -1,0 +1,55 @@
+# An Overpass API for geofed: the Netherlands, only the OSM objects that link to a website.
+# Settings go in .env (copy .env.example). Build the database first: ./refresh.sh
+name: geofed-overpass
+services:
+  overpass:
+    image: ${OVERPASS_IMAGE:-docker.io/wiktorn/overpass-api:v0.7.62.11}
+    restart: unless-stopped
+    environment:
+      # Only used when data/db is empty: then it builds the database from the filtered extract
+      # itself. ./refresh.sh normally builds it, and swaps a new one in.
+      OVERPASS_MODE: init
+      OVERPASS_PLANET_URL: file:///extract/filtered.osm.pbf
+      OVERPASS_PLANET_PREPROCESS: >-
+        mv /db/planet.osm.bz2 /db/planet.osm.pbf &&
+        osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+      OVERPASS_META: "no"
+      OVERPASS_USE_AREAS: "false"   # geofed asks by bounding box; areas would take hours to build
+      OVERPASS_STOP_AFTER_INIT: "false"
+      # no OVERPASS_DIFF_URL: OSM's diffs would add every object, not only the ones with a
+      # website. The data is rebuilt from a fresh extract instead (./refresh.sh, weekly).
+    volumes:
+      - ./data/db:/db
+      - ./data/extract:/extract:ro
+    networks: [internal]
+
+  # In front of Overpass: lets only requests with a key through, and limits each key.
+  gate:
+    image: docker.io/library/nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on: [overpass]
+    volumes:
+      - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./keys.map:/etc/nginx/keys.map:ro
+    ports:
+      - ${GATE_PORT:-127.0.0.1:8080}:80
+    networks: [internal, web]
+
+  # HTTPS for OVERPASS_HOST. Off when another reverse proxy is in front (see compose.proxy.yml).
+  caddy:
+    image: docker.io/library/caddy:2
+    restart: unless-stopped
+    profiles: [caddy]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      OVERPASS_HOST: ${OVERPASS_HOST:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks: [web]
+
+networks:
+  internal: {}
+  web: {}
+volumes:
+  caddy-data: {}

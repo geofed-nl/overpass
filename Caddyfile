@@ -1,0 +1,5 @@
+# Caddy gets and renews the Let's Encrypt certificate for OVERPASS_HOST by itself.
+{$OVERPASS_HOST} {
+	encode gzip
+	reverse_proxy gate:80
+}

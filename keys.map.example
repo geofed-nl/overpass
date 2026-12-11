@@ -1,0 +1,4 @@
+# The keys that may use this Overpass API: one line per user, "Bearer <key>" <name>;
+# The name shows in the log (never the key). Make a key with: openssl rand -hex 24
+# After a change: docker compose restart gate
+"Bearer 0123456789abcdef0123456789abcdef0123456789abcdef" vught;
