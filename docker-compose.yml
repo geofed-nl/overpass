@@ -7,7 +7,7 @@ services:
     image: ghcr.io/geofed-nl/overpass:${OVERPASS_TAG:-latest}
     environment:
       # who may ask: name=key pairs, separated by spaces or commas ("vught=3f9c… boxtel=81ab…")
-      OVERPASS_KEYS: ${OVERPASS_KEYS:?set OVERPASS_KEYS, name=key pairs}
+      OVERPASS_KEYS: ${OVERPASS_KEYS}
       OVERPASS_KEY_RATE: ${OVERPASS_KEY_RATE:-30r/m}
       REFRESH_DAYS: ${REFRESH_DAYS:-7}
       EXTRACT_URL: ${EXTRACT_URL:-https://download.geofabrik.de/europe/netherlands-latest.osm.pbf}
@@ -27,7 +27,7 @@ networks:
   # the Docker network of the reverse proxy (Nginx Proxy Manager, Traefik, Caddy, …), which
   # forwards OVERPASS's address to http://<stack>_overpass:80 (swarm) or the container (compose)
   proxy:
-    name: ${PROXY_NETWORK:?set PROXY_NETWORK, the Docker network of the reverse proxy}
+    name: ${PROXY_NETWORK:-proxy}   # set PROXY_NETWORK, e.g. softwarehuis-swarm
     external: true
 
 volumes:
