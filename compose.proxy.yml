@@ -1,7 +1,0 @@
-# With a reverse proxy already in front (Nginx Proxy Manager, Traefik, …): the gate joins the
-# proxy's Docker network, and the proxy sends OVERPASS_HOST to http://<project>-gate-1:80.
-# Use it with COMPOSE_FILE=docker-compose.yml:compose.proxy.yml in .env.
-networks:
-  web:
-    name: "${PROXY_NETWORK:?set PROXY_NETWORK in .env, the Docker network of the reverse proxy}"
-    external: true

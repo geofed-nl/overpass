@@ -1,55 +1,34 @@
-# An Overpass API for geofed: the Netherlands, only the OSM objects that link to a website.
-# Settings go in .env (copy .env.example). Build the database first: ./refresh.sh
-name: geofed-overpass
+# An Overpass API for geofed: the Netherlands, only the OpenStreetMap objects that link to a
+# website, behind a key. For Portainer (Stacks → Add stack → Repository, or paste this file),
+# docker stack deploy or docker compose. Set the variables in Portainer's Environment variables
+# (or in .env next to this file); see README.md.
 services:
   overpass:
-    image: ${OVERPASS_IMAGE:-docker.io/wiktorn/overpass-api:v0.7.62.11}
-    restart: unless-stopped
+    image: ghcr.io/geofed-nl/overpass:${OVERPASS_TAG:-latest}
     environment:
-      # Only used when data/db is empty: then it builds the database from the filtered extract
-      # itself. ./refresh.sh normally builds it, and swaps a new one in.
-      OVERPASS_MODE: init
-      OVERPASS_PLANET_URL: file:///extract/filtered.osm.pbf
-      OVERPASS_PLANET_PREPROCESS: >-
-        mv /db/planet.osm.bz2 /db/planet.osm.pbf &&
-        osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
-      OVERPASS_META: "no"
-      OVERPASS_USE_AREAS: "false"   # geofed asks by bounding box; areas would take hours to build
-      OVERPASS_STOP_AFTER_INIT: "false"
-      # no OVERPASS_DIFF_URL: OSM's diffs would add every object, not only the ones with a
-      # website. The data is rebuilt from a fresh extract instead (./refresh.sh, weekly).
+      # who may ask: name=key pairs, separated by spaces or commas ("vught=3f9c… boxtel=81ab…")
+      OVERPASS_KEYS: ${OVERPASS_KEYS:?set OVERPASS_KEYS, name=key pairs}
+      OVERPASS_KEY_RATE: ${OVERPASS_KEY_RATE:-30r/m}
+      REFRESH_DAYS: ${REFRESH_DAYS:-7}
+      EXTRACT_URL: ${EXTRACT_URL:-https://download.geofabrik.de/europe/netherlands-latest.osm.pbf}
     volumes:
-      - ./data/db:/db
-      - ./data/extract:/extract:ro
-    networks: [internal]
-
-  # In front of Overpass: lets only requests with a key through, and limits each key.
-  gate:
-    image: docker.io/library/nginx:1.29-alpine
+      - db:/db
+    networks:
+      - proxy
+    # without a reverse proxy, publish the port instead (and put HTTPS in front of it):
+    # ports: ["8080:80"]
     restart: unless-stopped
-    depends_on: [overpass]
-    volumes:
-      - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./keys.map:/etc/nginx/keys.map:ro
-    ports:
-      - ${GATE_PORT:-127.0.0.1:8080}:80
-    networks: [internal, web]
-
-  # HTTPS for OVERPASS_HOST. Off when another reverse proxy is in front (see compose.proxy.yml).
-  caddy:
-    image: docker.io/library/caddy:2
-    restart: unless-stopped
-    profiles: [caddy]
-    ports: ["80:80", "443:443", "443:443/udp"]
-    environment:
-      OVERPASS_HOST: ${OVERPASS_HOST:-}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-    networks: [web]
+    deploy:
+      replicas: 1
+      restart_policy: { condition: any }
+    stop_grace_period: 30s
 
 networks:
-  internal: {}
-  web: {}
+  # the Docker network of the reverse proxy (Nginx Proxy Manager, Traefik, Caddy, …), which
+  # forwards OVERPASS's address to http://<stack>_overpass:80 (swarm) or the container (compose)
+  proxy:
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK, the Docker network of the reverse proxy}
+    external: true
+
 volumes:
-  caddy-data: {}
+  db: {}   # the database and the extract, about 7 GB; rebuilt from OSM, nothing to back up

@@ -1,0 +1,32 @@
+name: image
+# pull requests: the scripts checked and the image built. From main (after a merge) and from
+# version tags the image is published as ghcr.io/geofed-nl/overpass (latest, 1.2.3, sha-…).
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request:
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v5
+      - name: shell scripts
+        run: shellcheck geofed/*.sh
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push'
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: OVERPASS_COMMIT=${{ github.sha }}
