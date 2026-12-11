@@ -1,0 +1,79 @@
+# The image's nginx, with a gate: /api/ only answers requests with a known key (start.sh writes
+# keys.map from OVERPASS_KEYS), each key within its limit. The container itself (its health
+# check) needs no key. Only ${OVERPASS_MAX_TIMEOUT} and ${OVERPASS_MAX_SIZE} are filled in at start.
+daemon off;
+user nginx;
+worker_processes auto;
+pid /var/run/nginx.pid;
+
+events {
+	worker_connections 1024;
+}
+
+http {
+	include /etc/nginx/mime.types;
+	default_type application/octet-stream;
+	sendfile on;
+	keepalive_timeout 60s;
+	server_tokens off;
+	gzip on;
+	gzip_proxied any;
+	gzip_types application/json application/osm3s+xml application/xml text/plain text/csv;
+
+	# the key → the name of who uses it; empty: unknown
+	map $http_authorization $client {
+		default "";
+		include /etc/nginx/keys.map;
+	}
+	geo $local {
+		default 0;
+		127.0.0.1/32 1;
+		::1/128 1;
+	}
+	include /etc/nginx/geofed-limits.conf;   # limit_req_zone per $client (OVERPASS_KEY_RATE)
+	limit_req_status 429;
+
+	# the log names the client, never the key
+	log_format gate '$time_iso8601 $client "$request_method $uri" $status $body_bytes_sent ${request_time}s';
+	access_log /dev/stdout gate;
+	error_log /dev/stderr warn;
+
+	server {
+		listen 80;
+
+		location = /health {        # for monitoring: no key needed, tells nothing
+			default_type text/plain;
+			access_log off;
+			return 200 "ok\n";
+		}
+
+		location /api/ {
+			default_type text/plain;
+			set $allowed $local;
+			if ($client != "") {
+				set $allowed 1;
+			}
+			if ($allowed = 0) {
+				return 401 "A key is needed: Authorization: Bearer <key>\n";
+			}
+			rewrite ^/api/(.+)$ /cgi-bin/$1 last;
+		}
+
+		location /cgi-bin/ {
+			internal;                    # only through /api/, past the gate
+			limit_req zone=perclient burst=20 nodelay;
+			include fastcgi_params;
+			fastcgi_param SCRIPT_FILENAME /app/$fastcgi_script_name;
+			fastcgi_param PATH_INFO $fastcgi_path_info;
+			fastcgi_pass unix:/nginx/fcgiwrap.socket;
+			fastcgi_read_timeout ${OVERPASS_MAX_TIMEOUT};
+			fastcgi_send_timeout ${OVERPASS_MAX_TIMEOUT};
+			client_max_body_size ${OVERPASS_MAX_SIZE};
+		}
+
+		location / {
+			default_type text/plain;
+			return 404 "An Overpass API for geofed: /api/interpreter, with a key. https://github.com/geofed-nl/overpass\n";
+		}
+	}
+}

@@ -1,0 +1,34 @@
+# An Overpass API for geofed: the Netherlands, only the OpenStreetMap objects that link to a
+# website, behind a key. For Portainer (Stacks → Add stack → Repository, or paste this file),
+# docker stack deploy or docker compose. Set the variables in Portainer's Environment variables
+# (or in .env next to this file); see README.md.
+services:
+  overpass:
+    image: ghcr.io/geofed-nl/overpass:${OVERPASS_TAG:-latest}
+    environment:
+      # who may ask: name=key pairs, separated by spaces or commas ("vught=3f9c… boxtel=81ab…")
+      OVERPASS_KEYS: ${OVERPASS_KEYS:?set OVERPASS_KEYS, name=key pairs}
+      OVERPASS_KEY_RATE: ${OVERPASS_KEY_RATE:-30r/m}
+      REFRESH_DAYS: ${REFRESH_DAYS:-7}
+      EXTRACT_URL: ${EXTRACT_URL:-https://download.geofabrik.de/europe/netherlands-latest.osm.pbf}
+    volumes:
+      - db:/db
+    networks:
+      - proxy
+    # without a reverse proxy, publish the port instead (and put HTTPS in front of it):
+    # ports: ["8080:80"]
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+      restart_policy: { condition: any }
+    stop_grace_period: 30s
+
+networks:
+  # the Docker network of the reverse proxy (Nginx Proxy Manager, Traefik, Caddy, …), which
+  # forwards OVERPASS's address to http://<stack>_overpass:80 (swarm) or the container (compose)
+  proxy:
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK, the Docker network of the reverse proxy}
+    external: true
+
+volumes:
+  db: {}   # the database and the extract, about 7 GB; rebuilt from OSM, nothing to back up
